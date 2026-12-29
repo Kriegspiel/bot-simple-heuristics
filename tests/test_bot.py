@@ -152,7 +152,7 @@ class BotTests(unittest.TestCase):
 
         post_json.assert_called_once_with(
             "/bots/profile",
-            {"supported_rule_variants": ["berkeley", "berkeley_any", "wild16"]},
+            {"follow_human_spectators": True, "supported_rule_variants": ["berkeley", "berkeley_any", "wild16"]},
         )
 
     def test_poll_once_syncs_profile_before_polling_games(self) -> None:
