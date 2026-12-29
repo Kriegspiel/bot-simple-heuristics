@@ -162,7 +162,7 @@ def post_json(path: str, payload: dict | None = None) -> dict:
 
 
 def sync_bot_profile() -> dict:
-    return post_json("/bots/profile", {"supported_rule_variants": supported_rule_variants()})
+    return post_json("/bots/profile", {"follow_human_spectators": True, "supported_rule_variants": supported_rule_variants()})
 
 
 def maybe_sync_bot_profile() -> bool:
