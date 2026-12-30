@@ -5,7 +5,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import bot
 
@@ -397,7 +397,8 @@ class BotTests(unittest.TestCase):
 
         post_json.assert_called_once_with("/game/create", bot.create_payload())
 
-    def test_runner_scheduler_starts_one_runner_per_game_without_duplicates(self) -> None:
+    @patch.object(bot, "post_json")
+    def test_runner_scheduler_starts_one_runner_per_game_without_duplicates(self, post) -> None:
         class FakeRunner:
             def __init__(self, game_id: str) -> None:
                 self.game_id = game_id
@@ -452,6 +453,38 @@ class BotTests(unittest.TestCase):
 
         self.assertNotIn("g1", scheduler.runners)
         self.assertIn("g2", scheduler.runners)
+        self.assertEqual(post.call_args_list, [
+            call("/game/g1/spectators", {"mode": "public"}, timeout=2),
+            call("/game/g2/spectators", {"mode": "public"}, timeout=2),
+        ])
+        self.assertEqual(scheduler.spectators_synced, {"g2"})
+
+    def test_public_spectators_retry_only_failed_games_after_starting_play(self) -> None:
+        with patch.object(bot, "GameRunner") as runner, patch.object(bot, "post_json") as post:
+            scheduler = bot.GameRunnerScheduler(poll_seconds=2)
+            games = [
+                {"state": "active", "game_id": "g1"},
+                {"state": "active", "game_id": "g2"},
+                {"state": "completed", "game_id": "done"},
+            ]
+
+            def send(path, payload, *, timeout):
+                self.assertEqual(runner.return_value.start.call_count, 2)
+                if post.call_count == 1:
+                    raise bot.requests.Timeout()
+                return {"effective": "off"}
+
+            post.side_effect = send
+            scheduler.reconcile(games)
+            self.assertEqual(scheduler.spectators_synced, {"g2"})
+            scheduler.reconcile(games)
+            scheduler.reconcile(games)
+            scheduler.reconcile([])
+
+        first = call("/game/g1/spectators", {"mode": "public"}, timeout=2)
+        second = call("/game/g2/spectators", {"mode": "public"}, timeout=2)
+        self.assertEqual(post.call_args_list, [first, second, first])
+        self.assertFalse(scheduler.spectators_synced)
 
     def test_one_slow_game_runner_does_not_block_another_runner(self) -> None:
         slow_started = threading.Event()
